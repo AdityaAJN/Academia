@@ -45,6 +45,15 @@ public class User {
 
     private LocalDateTime otpExpiry;
 
+    // Nullable for compatibility with existing database rows.
+    private Integer otpFailedAttempts;
+
+    private LocalDateTime otpLastSentAt;
+
+    private LocalDateTime otpSendWindowStart;
+
+    private Integer otpSendCount;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Auth from "./Auth";
+import { authApi } from "./authApi";
 import {
   LayoutDashboard, Briefcase, GraduationCap, Building2,
   ChartNoAxesCombined, Bell, FileText, User, Settings, LogOut,
-  Search, CheckCircle2, Clock, Plus, Sparkles, MapPin, DollarSign,
-  Award, BookOpen, Filter, Users, Calendar, ArrowUpRight, Trash2
+  Search, CheckCircle2, Sparkles, ArrowUpRight
 } from "lucide-react";
 
 const initialJobs = [
@@ -72,90 +73,8 @@ const menuItems = {
   Recruiter: ["Dashboard", "Post Opportunity", "Candidates", "Shortlisted", "Offers"],
 };
 
-function Login({ onLogin }) {
-  const [role, setRole] = useState("Student");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  function submit(e) {
-    e.preventDefault();
-    onLogin(role, email || `${role.toLowerCase()}@academia.edu`);
-  }
-
-  return (
-    <div className="login-page">
-      <div className="login-card">
-        <div className="login-brand">
-          <div className="brand-icon">A</div>
-          <h2>Academia<span>Connect</span></h2>
-        </div>
-
-        <div className="login-heading">
-          <h1>Welcome Back!</h1>
-          <p>Sign in to access your collaboration portal.</p>
-        </div>
-
-        <form onSubmit={submit}>
-          <label>Select Your Role</label>
-          <div className="role-pills">
-            {["Student", "TPO", "Recruiter"].map(r => (
-              <button
-                type="button"
-                key={r}
-                className={`role-pill ${role === r ? "active" : ""}`}
-                onClick={() => setRole(r)}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-
-          <label>Email Address</label>
-          <input
-            type="email"
-            placeholder={`e.g. ${role.toLowerCase()}@college.edu`}
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            required
-          />
-
-          <label>Password</label>
-          <div className="password-box">
-            <input
-              type={showPassword ? "text" : "password"}
-              placeholder="Enter your password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              required
-            />
-            <button type="button" onClick={() => setShowPassword(!showPassword)}>
-              {showPassword ? "Hide" : "Show"}
-            </button>
-          </div>
-
-          <div className="login-options">
-            <label className="remember">
-              <input type="checkbox" defaultChecked /> Remember me
-            </label>
-            <span>Forgot password?</span>
-          </div>
-
-          <button className="login-btn" type="submit">
-            Sign In as {role} →
-          </button>
-        </form>
-
-        <p className="login-footer">
-          Academia–Industry Collaboration Portal
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function Dashboard({ initialRole, userEmail, onLogout }) {
-  const [role, setRole] = useState(initialRole);
+function Dashboard({ account, onLogout, logoutError }) {
+  const role = { STUDENT: "Student", RECRUITER: "Recruiter", TPO: "TPO" }[account.role];
   const [active, setActive] = useState("Dashboard");
   const [jobs, setJobs] = useState(initialJobs);
   const [applied, setApplied] = useState([
@@ -167,7 +86,7 @@ function Dashboard({ initialRole, userEmail, onLogout }) {
 
   // Student Profile State
   const [profile, setProfile] = useState({
-    name: "Aarav Sharma",
+    name: account.name,
     branch: "Computer Science & Engineering",
     year: "Final Year (B.Tech)",
     cgpa: "8.9",
@@ -256,18 +175,8 @@ function Dashboard({ initialRole, userEmail, onLogout }) {
           <h2 className="logo">Academia<span>Connect</span></h2>
         </div>
 
-        <div className="role-label">SWITCH PORTAL VIEW</div>
-        <select
-          value={role}
-          onChange={e => {
-            setRole(e.target.value);
-            setActive("Dashboard");
-          }}
-        >
-          <option>Student</option>
-          <option>TPO</option>
-          <option>Recruiter</option>
-        </select>
+        <div className="role-label">YOUR PORTAL</div>
+        <div className="authenticated-role">{role}</div>
 
         <p className="nav-label">MAIN MENU</p>
 
@@ -288,11 +197,13 @@ function Dashboard({ initialRole, userEmail, onLogout }) {
         <div className="sidebar-user">
           <div className="avatar">{role[0]}</div>
           <div className="user-meta">
-            <strong>{role === "Student" ? profile.name : `${role} Admin`}</strong>
-            <small>{userEmail}</small>
+            <strong>{account.name}</strong>
+            <small title={account.email}>{account.email}</small>
+            <span className="verified-email"><CheckCircle2 size={12} aria-hidden="true" /> Email verified</span>
           </div>
         </div>
 
+        {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
         <button className="logout-btn" onClick={onLogout}>
           <LogOut size={18} /> Logout
         </button>
@@ -773,23 +684,35 @@ function Dashboard({ initialRole, userEmail, onLogout }) {
 }
 
 export default function App() {
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [role, setRole] = useState("Student");
-  const [userEmail, setUserEmail] = useState("");
+  const [account, setAccount] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [initialError, setInitialError] = useState("");
+  const [logoutError, setLogoutError] = useState("");
 
-  function handleLogin(selectedRole, email) {
-    setRole(selectedRole);
-    setUserEmail(email);
-    setLoggedIn(true);
+  useEffect(() => {
+    let active = true;
+    authApi.me().then(user => {
+      if (active) setAccount(user);
+    }).catch(err => {
+      if (active && err.status !== 401 && err.status !== 403) setInitialError(err.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function handleLogout() {
+    setLogoutError("");
+    try {
+      await authApi.logout();
+      setAccount(null);
+      setInitialError("");
+    } catch (err) {
+      setLogoutError(err.message);
+    }
   }
 
-  return loggedIn ? (
-    <Dashboard
-      initialRole={role}
-      userEmail={userEmail}
-      onLogout={() => setLoggedIn(false)}
-    />
-  ) : (
-    <Login onLogin={handleLogin} />
-  );
+  if (loading) return <div className="login-page"><div className="login-card" role="status">Checking your session…</div></div>;
+  return account ? <Dashboard account={account} onLogout={handleLogout} logoutError={logoutError} />
+    : <Auth onLogin={setAccount} initialError={initialError} />;
 }
